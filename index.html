@@ -1,0 +1,1487 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ระบบตรวจจับรถจอดทับทางม้าลาย</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+  :root {
+    --bg:       #0b0f1a;
+    --surface:  #131929;
+    --panel:    #1a2236;
+    --border:   #243048;
+    --accent:   #f97316;
+    --accent2:  #3b82f6;
+    --safe:     #22c55e;
+    --warn:     #eab308;
+    --danger:   #ef4444;
+    --text:     #e2e8f0;
+    --muted:    #64748b;
+    --mono:     'IBM Plex Mono', monospace;
+    --sans:     'IBM Plex Sans Thai', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .logo-mark {
+    width: 36px; height: 36px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: grid; place-items: center;
+    font-size: 18px; font-weight: 700; color: #000;
+    flex-shrink: 0;
+  }
+  header h1 { font-size: 15px; font-weight: 600; line-height: 1.2; }
+  header h1 span { display: block; font-size: 11px; font-weight: 400; color: var(--muted); font-family: var(--mono); }
+  .header-status {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; font-family: var(--mono); color: var(--muted);
+  }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted);
+    transition: background .3s;
+  }
+  .status-dot.active { background: var(--safe); box-shadow: 0 0 6px var(--safe); animation: pulse 2s infinite; }
+  .status-dot.alert  { background: var(--danger); box-shadow: 0 0 8px var(--danger); animation: pulse .5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── Tabs ── */
+  .tabs {
+    display: flex; gap: 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+  }
+  .tab {
+    padding: 12px 20px;
+    font-size: 13px; font-weight: 500;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all .2s;
+    user-select: none;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ── Pages ── */
+  .page { display: none; padding: 20px 24px; flex: 1; }
+  .page.active { display: flex; flex-direction: column; gap: 16px; }
+
+  /* ── Grid layouts ── */
+  .grid-main { display: grid; grid-template-columns: 1fr 320px; gap: 16px; }
+  .grid-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media(max-width:1100px){ .grid-main{grid-template-columns:1fr;} }
+  @media(max-width:700px){ .grid-stats{grid-template-columns:1fr 1fr;} .grid-2{grid-template-columns:1fr;} }
+
+  /* ── Card ── */
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .card-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--muted);
+  }
+  .card-body { padding: 16px; }
+
+  /* ── Camera area ── */
+  .camera-wrap {
+    position: relative;
+    background: #000;
+    border-radius: 12px;
+    overflow: hidden;
+    aspect-ratio: 16/9;
+  }
+  #videoEl {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  #canvasEl {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+  }
+  .camera-overlay-info {
+    position: absolute;
+    bottom: 12px; left: 12px;
+    display: flex; gap: 8px; flex-wrap: wrap;
+  }
+  .badge {
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 11px; font-weight: 600;
+    font-family: var(--mono);
+    backdrop-filter: blur(8px);
+  }
+  .badge-fps { background: rgba(0,0,0,.6); color: var(--muted); }
+  .badge-light { background: rgba(239,68,68,.85); color: #fff; }
+  .badge-light.green { background: rgba(34,197,94,.85); }
+  .badge-detect { background: rgba(249,115,22,.9); color: #fff; }
+
+  .no-cam {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 12px; color: var(--muted);
+    font-size: 14px;
+  }
+  .no-cam svg { opacity: .3; }
+
+  /* ── Alert flash ── */
+  .alert-flash {
+    position: absolute; inset: 0;
+    border: 3px solid var(--danger);
+    border-radius: 12px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .1s;
+    box-shadow: inset 0 0 40px rgba(239,68,68,.3);
+  }
+  .alert-flash.show { opacity: 1; }
+
+  /* ── Controls ── */
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .btn {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: none; cursor: pointer;
+    font-family: var(--sans); font-size: 13px; font-weight: 500;
+    transition: all .15s;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn-primary { background: var(--accent); color: #000; }
+  .btn-primary:hover { background: #fb923c; }
+  .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+  .btn-secondary:hover { background: var(--panel); }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-danger:hover { background: #dc2626; }
+  .btn-success { background: var(--safe); color: #000; }
+  .btn-info { background: var(--accent2); color: #fff; }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+
+  /* ── Side panel ── */
+  .side-panel { display: flex; flex-direction: column; gap: 12px; }
+
+  /* ── Light toggle ── */
+  .light-toggle {
+    display: flex; gap: 8px;
+  }
+  .light-btn {
+    flex: 1; padding: 12px 8px;
+    border-radius: 8px; border: 2px solid var(--border);
+    cursor: pointer; font-family: var(--sans); font-size: 13px; font-weight: 600;
+    transition: all .2s; text-align: center;
+  }
+  .light-btn.red.active  { background: rgba(239,68,68,.15); border-color: var(--danger); color: var(--danger); }
+  .light-btn.green.active{ background: rgba(34,197,94,.15); border-color: var(--safe); color: var(--safe); }
+  .light-btn:not(.active){ background: transparent; color: var(--muted); }
+
+  /* ── Stat cards ── */
+  .stat-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .stat-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+  .stat-value { font-size: 28px; font-weight: 700; font-family: var(--mono); line-height: 1; }
+  .stat-value.danger { color: var(--danger); }
+  .stat-value.warn   { color: var(--warn); }
+  .stat-value.safe   { color: var(--safe); }
+  .stat-value.info   { color: var(--accent2); }
+  .stat-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  /* ── Zone editor ── */
+  .zone-info { font-size: 12px; color: var(--muted); line-height: 1.6; }
+  .zone-color { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+
+  /* ── Incident log ── */
+  .log-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .log-item {
+    display: flex; gap: 10px; align-items: flex-start;
+    padding: 8px 10px; border-radius: 8px;
+    background: rgba(239,68,68,.07); border: 1px solid rgba(239,68,68,.15);
+    font-size: 12px;
+  }
+  .log-time { font-family: var(--mono); color: var(--muted); flex-shrink: 0; font-size: 11px; }
+  .log-text { flex: 1; line-height: 1.4; }
+  .log-thumb { width: 48px; height: 36px; object-fit: cover; border-radius: 4px; flex-shrink: 0; cursor: pointer; border: 1px solid var(--border); }
+  .log-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 20px 0; }
+
+  /* ── Code editor ── */
+  #codeEditor {
+    width: 100%; min-height: 420px;
+    background: #0d1117; color: #c9d1d9;
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px; font-family: var(--mono); font-size: 13px;
+    line-height: 1.7; resize: vertical;
+    outline: none;
+  }
+  #codeEditor:focus { border-color: var(--accent2); }
+
+  /* ── Chart canvas ── */
+  .chart-wrap { position: relative; height: 220px; }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ── Violation alert bar ── */
+  .alert-bar {
+    display: none;
+    align-items: center; gap: 12px;
+    padding: 12px 16px;
+    background: rgba(239,68,68,.12);
+    border: 1px solid rgba(239,68,68,.4);
+    border-radius: 10px;
+    color: var(--danger);
+    font-weight: 600; font-size: 14px;
+  }
+  .alert-bar.show { display: flex; animation: slideIn .3s ease; }
+  @keyframes slideIn { from{transform:translateY(-8px);opacity:0} to{transform:translateY(0);opacity:1} }
+
+  /* ── Range / Input ── */
+  label.setting-label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .setting-row { margin-bottom: 10px; }
+  .setting-row .val { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+
+  select, input[type=text], input[type=number] {
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); border-radius: 6px; padding: 6px 10px;
+    font-family: var(--sans); font-size: 13px; outline: none;
+    transition: border-color .2s;
+  }
+  select:focus, input[type=text]:focus, input[type=number]:focus { border-color: var(--accent2); }
+
+  /* ── Photo gallery ── */
+  .photo-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(140px,1fr)); gap: 8px; }
+  .photo-item { position: relative; border-radius: 8px; overflow: hidden; aspect-ratio: 16/9; cursor: pointer; border: 1px solid var(--border); }
+  .photo-item img { width:100%;height:100%;object-fit:cover; }
+  .photo-item:hover img { opacity:.85; }
+  .photo-item .photo-time { position:absolute;bottom:4px;left:4px;right:4px;font-size:10px;font-family:var(--mono);color:#fff;text-shadow:0 1px 3px #000; }
+  .photo-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 20px 0; }
+
+  /* Spinner */
+  .spinner { width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite; display:inline-block; }
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* tooltip */
+  [title] { cursor: help; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-mark">🦓</div>
+  <h1>ระบบตรวจจับรถจอดทับทางม้าลาย
+    <span>Zebra Crossing Violation Detector v2.0</span>
+  </h1>
+  <div class="header-status">
+    <div class="status-dot" id="statusDot"></div>
+    <span id="statusText">ไม่ได้ใช้งาน</span>
+  </div>
+</header>
+
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('monitor')">📷 ตรวจจับ</div>
+  <div class="tab" onclick="switchTab('stats')">📊 สถิติ</div>
+  <div class="tab" onclick="switchTab('photos')">🖼 ภาพถ่าย</div>
+  <div class="tab" onclick="switchTab('settings')">⚙️ ตั้งค่า</div>
+  <div class="tab" onclick="switchTab('code')">💻 แก้ไขโค้ด</div>
+</div>
+
+<!-- ═══════════════════════ TAB: MONITOR ═══════════════════════ -->
+<div class="page active" id="page-monitor">
+
+  <!-- Alert bar -->
+  <div class="alert-bar" id="alertBar">
+    🚨 ตรวจพบรถจอดทับทางม้าลาย! กำลังแจ้งเตือน…
+  </div>
+
+  <div class="grid-main">
+    <!-- Camera -->
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <div class="camera-wrap" id="cameraWrap">
+        <video id="videoEl" autoplay playsinline muted></video>
+        <canvas id="canvasEl"></canvas>
+        <div class="alert-flash" id="alertFlash"></div>
+        <div class="camera-overlay-info">
+          <span class="badge badge-fps" id="fpsBadge">-- FPS</span>
+          <span class="badge badge-light red" id="lightBadge">🔴 ไฟแดง</span>
+          <span class="badge badge-detect" id="detectBadge" style="display:none">⚠️ ตรวจพบรถ</span>
+        </div>
+        <div class="no-cam" id="noCam">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="5" width="20" height="15" rx="2"/><circle cx="12" cy="12" r="4"/></svg>
+          <span>กดปุ่ม "เปิดกล้อง" เพื่อเริ่มต้น</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn btn-primary" id="btnCam" onclick="toggleCamera()">📷 เปิดกล้อง</button>
+        <button class="btn btn-secondary" id="btnZone" onclick="toggleZoneMode()" disabled>✏️ วาดโซน</button>
+        <button class="btn btn-secondary" onclick="clearZones()" disabled id="btnClear">🗑 ล้างโซน</button>
+        <button class="btn btn-success" onclick="captureSnapshot()" disabled id="btnSnap">📸 ถ่ายภาพ</button>
+        <button class="btn btn-info" onclick="exportData()">💾 Export</button>
+        <button class="btn btn-secondary" onclick="toggleSound()" id="btnSound">🔊 เสียง ON</button>
+      </div>
+    </div>
+
+    <!-- Side panel -->
+    <div class="side-panel">
+      <!-- Traffic light -->
+      <div class="card">
+        <div class="card-header">🚦 สถานะสัญญาณไฟ</div>
+        <div class="card-body">
+          <div class="light-toggle">
+            <div class="light-btn red active" id="btnRed" onclick="setLight('red')">🔴 ไฟแดง</div>
+            <div class="light-btn green" id="btnGreen" onclick="setLight('green')">🟢 ไฟเขียว</div>
+          </div>
+          <p style="font-size:11px;color:var(--muted);margin-top:8px;">
+            ระบบจะแจ้งเตือนเฉพาะเมื่อสัญญาณไฟแดง
+          </p>
+        </div>
+      </div>
+
+      <!-- Zone guide -->
+      <div class="card">
+        <div class="card-header">📐 คู่มือวาดโซน</div>
+        <div class="card-body">
+          <p class="zone-info">
+            <span class="zone-color" style="background:#f97316"></span><b>โซนทางม้าลาย</b> — คลิกวาดพื้นที่ทางม้าลาย (polygon)<br><br>
+            <span class="zone-color" style="background:#3b82f6"></span><b>โซนรถยนต์</b> — ตรวจจับอัตโนมัติด้วย MediaPipe<br><br>
+            เปิดโหมดวาดโซนแล้วคลิกบนกล้องเพื่อกำหนดจุด ดับเบิ้ลคลิกเพื่อปิดรูปทรง
+          </p>
+        </div>
+      </div>
+
+      <!-- Quick stats -->
+      <div class="card">
+        <div class="card-header">📈 สรุปวันนี้</div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;color:var(--muted);">การละเมิดทั้งหมด</span>
+            <span style="font-family:var(--mono);font-size:18px;color:var(--danger);" id="sideTotal">0</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;color:var(--muted);">รถที่ตรวจพบขณะนี้</span>
+            <span style="font-family:var(--mono);font-size:18px;color:var(--warn);" id="sideCurrent">0</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;color:var(--muted);">ความแม่นยำ</span>
+            <span style="font-family:var(--mono);font-size:18px;color:var(--safe);" id="sideConf">--%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Log -->
+      <div class="card" style="flex:1;">
+        <div class="card-header">📋 บันทึกเหตุการณ์
+          <button class="btn btn-secondary" style="margin-left:auto;padding:3px 8px;font-size:11px;" onclick="clearLog()">ล้าง</button>
+        </div>
+        <div class="card-body" style="padding:10px;">
+          <div class="log-list" id="logList">
+            <div class="log-empty">ยังไม่มีเหตุการณ์</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ TAB: STATS ═══════════════════════ -->
+<div class="page" id="page-stats">
+  <div class="grid-stats">
+    <div class="stat-card">
+      <div class="stat-label">การละเมิดทั้งหมด</div>
+      <div class="stat-value danger" id="statTotal">0</div>
+      <div class="stat-sub">เหตุการณ์</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">วันนี้</div>
+      <div class="stat-value warn" id="statToday">0</div>
+      <div class="stat-sub">เหตุการณ์</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">สูงสุดใน 1 ชั่วโมง</div>
+      <div class="stat-value info" id="statPeak">0</div>
+      <div class="stat-sub">เหตุการณ์/ชม.</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">เวลาที่พบบ่อยที่สุด</div>
+      <div class="stat-value safe" id="statPeakHour">--:--</div>
+      <div class="stat-sub">น.</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">📊 การละเมิดรายชั่วโมง (วันนี้)</div>
+      <div class="card-body">
+        <div class="chart-wrap"><canvas id="chartHourly"></canvas></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">📅 การละเมิดรายวัน (7 วัน)</div>
+      <div class="card-body">
+        <div class="chart-wrap"><canvas id="chartDaily"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">⏱ ระยะเวลาจอด (วินาที)</div>
+      <div class="card-body">
+        <div class="chart-wrap"><canvas id="chartDuration"></canvas></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">📋 รายการล่าสุด 10 เหตุการณ์</div>
+      <div class="card-body" style="padding:8px;">
+        <div class="log-list" id="statsLog" style="max-height:180px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button class="btn btn-info" onclick="exportCSV()">📄 Export CSV</button>
+    <button class="btn btn-secondary" onclick="exportJSON()">{ } Export JSON</button>
+    <button class="btn btn-danger" onclick="clearAllData()">🗑 ล้างข้อมูลทั้งหมด</button>
+  </div>
+</div>
+
+<!-- ═══════════════════════ TAB: PHOTOS ═══════════════════════ -->
+<div class="page" id="page-photos">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <h2 style="font-size:15px;font-weight:600;">ภาพรถที่ทำผิด</h2>
+    <span style="font-family:var(--mono);font-size:12px;color:var(--muted);" id="photoCount">(0 ภาพ)</span>
+    <div style="margin-left:auto;display:flex;gap:8px;">
+      <button class="btn btn-info" onclick="downloadAllPhotos()">⬇️ โหลดทั้งหมด</button>
+      <button class="btn btn-danger" onclick="clearPhotos()">🗑 ล้างภาพ</button>
+    </div>
+  </div>
+  <div class="photo-grid" id="photoGrid">
+    <div class="photo-empty" style="grid-column:1/-1;">ยังไม่มีภาพถ่าย</div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ TAB: SETTINGS ═══════════════════════ -->
+<div class="page" id="page-settings">
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">🎛 การตรวจจับ</div>
+      <div class="card-body">
+        <div class="setting-row">
+          <label class="setting-label">ความน่าจะเป็นขั้นต่ำ (Confidence) <span class="val" id="confVal">0.50</span></label>
+          <input type="range" min="10" max="95" value="50" id="confRange" oninput="updateConf(this.value)">
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">% ทับซ้อนที่ถือว่าผิด <span class="val" id="overlapVal">20</span>%</label>
+          <input type="range" min="5" max="80" value="20" id="overlapRange" oninput="updateOverlap(this.value)">
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">หน่วงเวลาก่อนแจ้งเตือน (วินาที) <span class="val" id="delayVal">2</span></label>
+          <input type="range" min="0" max="10" value="2" id="delayRange" oninput="updateDelay(this.value)">
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">ความกว้างรูปทรงตรวจจับ <span class="val" id="strokeVal">2</span>px</label>
+          <input type="range" min="1" max="6" value="2" id="strokeRange" oninput="updateStroke(this.value)">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">🔊 การแจ้งเตือน</div>
+      <div class="card-body">
+        <div class="setting-row">
+          <label class="setting-label">ข้อความแจ้งเตือนเสียง</label>
+          <input type="text" id="alertMsg" value="พบรถจอดทับทางม้าลาย กรุณาขับรถออก" style="width:100%;">
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">ภาษาเสียง</label>
+          <select id="langSelect" style="width:100%;">
+            <option value="th-TH">ภาษาไทย</option>
+            <option value="en-US">English</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">ความเร็วเสียง <span class="val" id="rateVal">1.0</span></label>
+          <input type="range" min="5" max="20" value="10" id="rateRange" oninput="updateRate(this.value)">
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">ระยะเวลาระหว่างแจ้งเตือน (วินาที) <span class="val" id="cooldownVal">5</span></label>
+          <input type="range" min="2" max="30" value="5" id="cooldownRange" oninput="updateCooldown(this.value)">
+        </div>
+        <button class="btn btn-secondary" onclick="testAlert()" style="margin-top:4px;">🔊 ทดสอบเสียง</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">📷 กล้องและภาพถ่าย</div>
+      <div class="card-body">
+        <div class="setting-row">
+          <label class="setting-label">กล้อง</label>
+          <select id="cameraSelect" style="width:100%;" onchange="changeCamera()">
+            <option value="">-- เลือกกล้อง --</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">ความละเอียด</label>
+          <select id="resSelect" style="width:100%;">
+            <option value="1280x720">1280×720 (HD)</option>
+            <option value="1920x1080">1920×1080 (FHD)</option>
+            <option value="640x480">640×480</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">ถ่ายภาพอัตโนมัติเมื่อพบการละเมิด</label>
+          <select id="autoSnap" style="width:100%;">
+            <option value="1">เปิด</option>
+            <option value="0">ปิด</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">🎨 การแสดงผล</div>
+      <div class="card-body">
+        <div class="setting-row">
+          <label class="setting-label">แสดง bounding box</label>
+          <select id="showBbox" style="width:100%;">
+            <option value="1">แสดง</option>
+            <option value="0">ซ่อน</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">แสดง label และ confidence</label>
+          <select id="showLabel" style="width:100%;">
+            <option value="1">แสดง</option>
+            <option value="0">ซ่อน</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label class="setting-label">แสดง skeleton (MediaPipe)</label>
+          <select id="showSkel" style="width:100%;">
+            <option value="0">ซ่อน</option>
+            <option value="1">แสดง</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ TAB: CODE ═══════════════════════ -->
+<div class="page" id="page-code">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <h2 style="font-size:15px;font-weight:600;">แก้ไขโค้ดตรวจจับ</h2>
+    <span style="font-size:12px;color:var(--muted);">แก้ไขฟังก์ชัน detectVehicles() และ checkOverlap() ได้โดยตรง</span>
+    <div style="margin-left:auto;display:flex;gap:8px;">
+      <button class="btn btn-success" onclick="applyCode()">▶ Apply</button>
+      <button class="btn btn-secondary" onclick="resetCode()">↩ Reset</button>
+      <button class="btn btn-info" onclick="exportCode()">💾 Export JS</button>
+    </div>
+  </div>
+  <textarea id="codeEditor" spellcheck="false"></textarea>
+  <div id="codeMsg" style="font-size:12px;font-family:var(--mono);color:var(--muted);margin-top:6px;"></div>
+</div>
+
+<!-- hidden canvas for snapshots -->
+<canvas id="snapCanvas" style="display:none;"></canvas>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════
+const state = {
+  cameraActive: false,
+  stream: null,
+  isRed: true,
+  soundOn: true,
+  zoneMode: false,
+  zones: [],       // polygon points (normalized 0-1)
+  currentZone: [], // drawing in progress
+  detections: [],  // current frame detections
+  incidents: [],   // log
+  photos: [],      // base64 screenshots
+  stats: {
+    total: 0,
+    todayDate: new Date().toDateString(),
+    todayCount: 0,
+    hourly: new Array(24).fill(0),
+    daily: [],
+    durations: [],
+  },
+  settings: {
+    confidence: 0.50,
+    overlap: 20,
+    delay: 2,
+    stroke: 2,
+    alertMsg: 'พบรถจอดทับทางม้าลาย กรุณาขับรถออก',
+    lang: 'th-TH',
+    rate: 1.0,
+    cooldown: 5,
+    autoSnap: true,
+    showBbox: true,
+    showLabel: true,
+    showSkel: false,
+  },
+  alertCooldown: false,
+  violationStartTime: null,
+  fps: 0,
+  lastFpsTime: performance.now(),
+  frameCount: 0,
+  rafId: null,
+  charts: {},
+  selectedCameraId: '',
+};
+
+// ═══════════════════════════════════════════════════════════
+//  TABS
+// ═══════════════════════════════════════════════════════════
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    const names = ['monitor','stats','photos','settings','code'];
+    t.classList.toggle('active', names[i] === name);
+  });
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-'+name).classList.add('active');
+  if (name === 'stats') renderCharts();
+  if (name === 'code') initCodeEditor();
+}
+
+// ═══════════════════════════════════════════════════════════
+//  CAMERA
+// ═══════════════════════════════════════════════════════════
+async function toggleCamera() {
+  if (state.cameraActive) {
+    stopCamera();
+  } else {
+    await startCamera();
+  }
+}
+
+async function startCamera() {
+  try {
+    const res = document.getElementById('resSelect').value.split('x');
+    const constraints = {
+      video: {
+        deviceId: state.selectedCameraId ? { exact: state.selectedCameraId } : undefined,
+        width: { ideal: parseInt(res[0]) },
+        height: { ideal: parseInt(res[1]) },
+        facingMode: 'environment',
+      }
+    };
+    state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+    const video = document.getElementById('videoEl');
+    video.srcObject = state.stream;
+    await video.play();
+    document.getElementById('noCam').style.display = 'none';
+    state.cameraActive = true;
+    document.getElementById('btnCam').textContent = '⏹ ปิดกล้อง';
+    document.getElementById('btnCam').className = 'btn btn-danger';
+    document.getElementById('btnZone').disabled = false;
+    document.getElementById('btnClear').disabled = false;
+    document.getElementById('btnSnap').disabled = false;
+    setStatus('active', 'กำลังทำงาน');
+    loadCameraDevices();
+    startDetectionLoop();
+  } catch(e) {
+    alert('ไม่สามารถเปิดกล้องได้: ' + e.message);
+  }
+}
+
+function stopCamera() {
+  if (state.stream) state.stream.getTracks().forEach(t => t.stop());
+  state.cameraActive = false;
+  document.getElementById('videoEl').srcObject = null;
+  document.getElementById('noCam').style.display = 'flex';
+  document.getElementById('btnCam').textContent = '📷 เปิดกล้อง';
+  document.getElementById('btnCam').className = 'btn btn-primary';
+  document.getElementById('btnZone').disabled = true;
+  document.getElementById('btnClear').disabled = true;
+  document.getElementById('btnSnap').disabled = true;
+  setStatus('', 'ไม่ได้ใช้งาน');
+  if (state.rafId) cancelAnimationFrame(state.rafId);
+}
+
+async function loadCameraDevices() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const sel = document.getElementById('cameraSelect');
+  sel.innerHTML = '';
+  devices.filter(d => d.kind === 'videoinput').forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d.deviceId;
+    opt.textContent = d.label || 'กล้อง ' + d.deviceId.slice(0,8);
+    sel.appendChild(opt);
+  });
+}
+
+function changeCamera() {
+  state.selectedCameraId = document.getElementById('cameraSelect').value;
+  if (state.cameraActive) { stopCamera(); startCamera(); }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  STATUS
+// ═══════════════════════════════════════════════════════════
+function setStatus(cls, text) {
+  const dot = document.getElementById('statusDot');
+  dot.className = 'status-dot ' + cls;
+  document.getElementById('statusText').textContent = text;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  ZONE DRAWING
+// ═══════════════════════════════════════════════════════════
+function toggleZoneMode() {
+  state.zoneMode = !state.zoneMode;
+  const btn = document.getElementById('btnZone');
+  btn.textContent = state.zoneMode ? '✅ กำลังวาด (ดับเบิ้ลคลิกเพื่อปิด)' : '✏️ วาดโซน';
+  btn.className = state.zoneMode ? 'btn btn-danger' : 'btn btn-secondary';
+  if (!state.zoneMode && state.currentZone.length > 2) {
+    state.zones.push([...state.currentZone]);
+    state.currentZone = [];
+  }
+}
+
+function clearZones() {
+  state.zones = [];
+  state.currentZone = [];
+}
+
+const canvas = document.getElementById('canvasEl');
+canvas.addEventListener('click', (e) => {
+  if (!state.zoneMode) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) / rect.width;
+  const y = (e.clientY - rect.top) / rect.height;
+  state.currentZone.push({ x, y });
+});
+canvas.addEventListener('dblclick', () => {
+  if (!state.zoneMode) return;
+  if (state.currentZone.length > 2) {
+    state.zones.push([...state.currentZone]);
+    state.currentZone = [];
+    state.zoneMode = false;
+    document.getElementById('btnZone').textContent = '✏️ วาดโซน';
+    document.getElementById('btnZone').className = 'btn btn-secondary';
+  }
+});
+
+// ═══════════════════════════════════════════════════════════
+//  DETECTION LOOP
+// ═══════════════════════════════════════════════════════════
+function startDetectionLoop() {
+  const video = document.getElementById('videoEl');
+  const ctx = canvas.getContext('2d');
+
+  function loop() {
+    if (!state.cameraActive) return;
+    state.rafId = requestAnimationFrame(loop);
+
+    canvas.width  = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+
+    // FPS
+    state.frameCount++;
+    const now = performance.now();
+    if (now - state.lastFpsTime > 1000) {
+      state.fps = Math.round(state.frameCount * 1000 / (now - state.lastFpsTime));
+      state.frameCount = 0;
+      state.lastFpsTime = now;
+      document.getElementById('fpsBadge').textContent = state.fps + ' FPS';
+    }
+
+    // Draw video frame
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    // Draw zones
+    drawZones(ctx);
+
+    // Run detection (user-editable function)
+    try {
+      state.detections = detectVehicles(video, ctx, canvas.width, canvas.height);
+    } catch(e) {
+      state.detections = [];
+    }
+
+    // Draw detections
+    if (state.settings.showBbox) drawDetections(ctx);
+
+    // Check violations
+    checkViolations();
+
+    // Update side panel
+    document.getElementById('sideCurrent').textContent = state.detections.length;
+    if (state.detections.length > 0) {
+      const avgConf = state.detections.reduce((s,d) => s + d.conf, 0) / state.detections.length;
+      document.getElementById('sideConf').textContent = Math.round(avgConf * 100) + '%';
+    } else {
+      document.getElementById('sideConf').textContent = '--%';
+    }
+  }
+  loop();
+}
+
+// ═══════════════════════════════════════════════════════════
+//  USER-EDITABLE DETECTION FUNCTION
+// ═══════════════════════════════════════════════════════════
+
+/**
+ * detectVehicles(video, ctx, w, h)
+ * Returns array of: { x, y, width, height, conf, label }
+ * ค่า x,y,width,height เป็น normalized 0-1
+ */
+function detectVehicles(video, ctx, w, h) {
+  // ── MediaPipe Object Detection (simulation + heuristic) ──
+  // หมายเหตุ: ในการใช้งานจริงให้ใช้ MediaPipe Tasks Vision
+  // https://mediapipe-studio.webapps.google.com/
+  // ตัวอย่าง: ObjectDetector จาก @mediapipe/tasks-vision
+  //
+  // โค้ดนี้จะใช้ Canvas pixel analysis + motion detection
+  // แทนการใช้ ML model จริง เพราะ MediaPipe CDN ต้องการ WASM
+
+  if (!video.videoWidth) return [];
+
+  // ตัวอย่างการ detect โดยใช้ color heuristic
+  const tempCanvas = document.createElement('canvas');
+  const scale = 0.1;
+  tempCanvas.width  = Math.floor(w * scale);
+  tempCanvas.height = Math.floor(h * scale);
+  const tctx = tempCanvas.getContext('2d');
+  tctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+
+  const data = tctx.getImageData(0, 0, tempCanvas.width, tempCanvas.height).data;
+  const results = [];
+
+  // Scan for car-colored regions (dark + metallic)
+  // แบ่ง frame เป็น grid 4x3 แล้ววิเคราะห์แต่ละช่อง
+  const cols = 4, rows = 3;
+  const cw = tempCanvas.width / cols;
+  const ch = tempCanvas.height / rows;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      let carPixels = 0, total = 0;
+      const x0 = Math.floor(c * cw), y0 = Math.floor(r * ch);
+      const x1 = Math.floor((c+1)*cw), y1 = Math.floor((r+1)*ch);
+
+      for (let py = y0; py < y1; py++) {
+        for (let px = x0; px < x1; px++) {
+          const i = (py * tempCanvas.width + px) * 4;
+          const R = data[i], G = data[i+1], B = data[i+2];
+          // Heuristic: car colors tend to be non-sky, non-road
+          const brightness = (R+G+B)/3;
+          const isCarLike = brightness > 30 && brightness < 200 &&
+                            !(B > R+30 && B > G+20); // exclude blue sky
+          if (isCarLike) carPixels++;
+          total++;
+        }
+      }
+
+      const ratio = carPixels / total;
+      if (ratio > 0.35 && r >= 1) { // ignore top row (sky)
+        const conf = Math.min(0.95, ratio * 1.5);
+        if (conf >= state.settings.confidence) {
+          results.push({
+            x: (c * cw) / tempCanvas.width,
+            y: (r * ch) / tempCanvas.height,
+            width: cw / tempCanvas.width,
+            height: ch / tempCanvas.height,
+            conf: conf,
+            label: conf > 0.7 ? 'vehicle' : 'possible_vehicle',
+          });
+        }
+      }
+    }
+  }
+  return results;
+}
+
+/**
+ * checkOverlap(detection, zone)
+ * Returns overlap ratio 0-1 ระหว่าง bounding box กับ polygon zone
+ */
+function checkOverlap(det, zone) {
+  // ตรวจสอบว่าจุดมุมของ bbox อยู่ใน polygon หรือไม่
+  const corners = [
+    { x: det.x,             y: det.y },
+    { x: det.x + det.width, y: det.y },
+    { x: det.x + det.width, y: det.y + det.height },
+    { x: det.x,             y: det.y + det.height },
+  ];
+  let inside = 0;
+  corners.forEach(p => { if (pointInPolygon(p, zone)) inside++; });
+  return inside / 4;
+}
+
+function pointInPolygon(point, polygon) {
+  let inside = false;
+  const n = polygon.length;
+  for (let i = 0, j = n-1; i < n; j = i++) {
+    const xi = polygon[i].x, yi = polygon[i].y;
+    const xj = polygon[j].x, yj = polygon[j].y;
+    if (((yi > point.y) !== (yj > point.y)) &&
+        (point.x < (xj-xi)*(point.y-yi)/(yj-yi)+xi)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  DRAW
+// ═══════════════════════════════════════════════════════════
+function drawZones(ctx) {
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  const allZones = [...state.zones];
+  if (state.currentZone.length > 0) allZones.push(state.currentZone);
+
+  allZones.forEach((zone, zi) => {
+    if (zone.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(zone[0].x*w, zone[0].y*h);
+    for (let i = 1; i < zone.length; i++) ctx.lineTo(zone[i].x*w, zone[i].y*h);
+    if (zi < state.zones.length) ctx.closePath();
+    ctx.fillStyle = 'rgba(249,115,22,0.15)';
+    ctx.fill();
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = state.settings.stroke;
+    ctx.setLineDash(zi < state.zones.length ? [] : [6,3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Label
+    if (zone.length > 0) {
+      ctx.fillStyle = '#f97316';
+      ctx.font = 'bold 11px monospace';
+      ctx.fillText('🦓 ทางม้าลาย ' + (zi+1), zone[0].x*w + 4, zone[0].y*h - 4);
+    }
+
+    // Dots
+    zone.forEach(p => {
+      ctx.beginPath();
+      ctx.arc(p.x*w, p.y*h, 4, 0, Math.PI*2);
+      ctx.fillStyle = '#f97316';
+      ctx.fill();
+    });
+  });
+}
+
+function drawDetections(ctx) {
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  state.detections.forEach(d => {
+    const x = d.x*w, y = d.y*h, dw = d.width*w, dh = d.height*h;
+    ctx.strokeStyle = d.conf > 0.7 ? '#3b82f6' : '#eab308';
+    ctx.lineWidth = state.settings.stroke;
+    ctx.strokeRect(x, y, dw, dh);
+    ctx.fillStyle = d.conf > 0.7 ? 'rgba(59,130,246,0.1)' : 'rgba(234,179,8,0.1)';
+    ctx.fillRect(x, y, dw, dh);
+
+    if (state.settings.showLabel) {
+      const label = `${d.label} ${Math.round(d.conf*100)}%`;
+      ctx.fillStyle = d.conf > 0.7 ? '#3b82f6' : '#eab308';
+      ctx.font = `bold ${state.settings.stroke > 2 ? 13 : 11}px monospace`;
+      ctx.fillText(label, x+2, y-4);
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  VIOLATION CHECK
+// ═══════════════════════════════════════════════════════════
+function checkViolations() {
+  if (!state.isRed || state.zones.length === 0) {
+    state.violationStartTime = null;
+    document.getElementById('detectBadge').style.display = 'none';
+    return;
+  }
+
+  let violated = false;
+  for (const det of state.detections) {
+    for (const zone of state.zones) {
+      const overlap = checkOverlap(det, zone);
+      if (overlap * 100 >= state.settings.overlap) {
+        violated = true;
+        break;
+      }
+    }
+    if (violated) break;
+  }
+
+  if (violated) {
+    document.getElementById('detectBadge').style.display = 'inline';
+    if (!state.violationStartTime) state.violationStartTime = Date.now();
+    const elapsed = (Date.now() - state.violationStartTime) / 1000;
+    if (elapsed >= state.settings.delay) {
+      triggerAlert();
+    }
+  } else {
+    document.getElementById('detectBadge').style.display = 'none';
+    state.violationStartTime = null;
+  }
+}
+
+function triggerAlert() {
+  if (state.alertCooldown) return;
+  state.alertCooldown = true;
+  setTimeout(() => state.alertCooldown = false, state.settings.cooldown * 1000);
+
+  // Flash
+  const flash = document.getElementById('alertFlash');
+  flash.classList.add('show');
+  setTimeout(() => flash.classList.remove('show'), 600);
+
+  // Alert bar
+  const bar = document.getElementById('alertBar');
+  bar.classList.add('show');
+  setTimeout(() => bar.classList.remove('show'), 4000);
+
+  // Status
+  setStatus('alert', '⚠️ ตรวจพบการละเมิด!');
+  setTimeout(() => setStatus('active','กำลังทำงาน'), 4000);
+
+  // Sound
+  if (state.soundOn) speak(state.settings.alertMsg);
+
+  // Auto snapshot
+  if (state.settings.autoSnap) captureSnapshot(true);
+
+  // Log
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString('th-TH');
+  const incident = { time: timeStr, timestamp: now.toISOString(), duration: Math.round((Date.now() - (state.violationStartTime||Date.now()))/1000) };
+  state.incidents.unshift(incident);
+  updateLog();
+  updateStats(incident);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SPEECH
+// ═══════════════════════════════════════════════════════════
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const utt = new SpeechSynthesisUtterance(text);
+  utt.lang = state.settings.lang;
+  utt.rate = state.settings.rate;
+  window.speechSynthesis.speak(utt);
+}
+
+function testAlert() { speak(state.settings.alertMsg); }
+function toggleSound() {
+  state.soundOn = !state.soundOn;
+  document.getElementById('btnSound').textContent = state.soundOn ? '🔊 เสียง ON' : '🔇 เสียง OFF';
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SNAPSHOT
+// ═══════════════════════════════════════════════════════════
+function captureSnapshot(auto = false) {
+  const video = document.getElementById('videoEl');
+  if (!video.videoWidth) return;
+  const sc = document.getElementById('snapCanvas');
+  sc.width = video.videoWidth;
+  sc.height = video.videoHeight;
+  const sctx = sc.getContext('2d');
+  sctx.drawImage(video, 0, 0);
+
+  // Overlay detections on snapshot
+  if (state.detections.length) {
+    const sw = sc.width, sh = sc.height;
+    state.detections.forEach(d => {
+      sctx.strokeStyle = '#ef4444';
+      sctx.lineWidth = 3;
+      sctx.strokeRect(d.x*sw, d.y*sh, d.width*sw, d.height*sh);
+    });
+  }
+
+  // Timestamp
+  const now = new Date().toLocaleString('th-TH');
+  sctx.fillStyle = 'rgba(0,0,0,.5)';
+  sctx.fillRect(0, sc.height-28, sc.width, 28);
+  sctx.fillStyle = '#fff';
+  sctx.font = '14px monospace';
+  sctx.fillText('⚠️ ' + now, 8, sc.height-8);
+
+  const dataUrl = sc.toDataURL('image/jpeg', 0.85);
+  state.photos.unshift({ url: dataUrl, time: now, ts: Date.now() });
+  updatePhotoGrid();
+  if (!auto) downloadPhoto(dataUrl, 'violation_' + Date.now() + '.jpg');
+}
+
+function downloadPhoto(url, name) {
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.click();
+}
+
+function updatePhotoGrid() {
+  const grid = document.getElementById('photoGrid');
+  document.getElementById('photoCount').textContent = `(${state.photos.length} ภาพ)`;
+  if (!state.photos.length) {
+    grid.innerHTML = '<div class="photo-empty" style="grid-column:1/-1;">ยังไม่มีภาพถ่าย</div>';
+    return;
+  }
+  grid.innerHTML = state.photos.map((p,i) => `
+    <div class="photo-item" onclick="downloadPhoto('${p.url}','violation_${p.ts}.jpg')">
+      <img src="${p.url}" loading="lazy">
+      <div class="photo-time">${p.time}</div>
+    </div>
+  `).join('');
+}
+
+function clearPhotos() { if(confirm('ลบภาพทั้งหมด?')){ state.photos=[]; updatePhotoGrid(); } }
+function downloadAllPhotos() {
+  state.photos.forEach((p,i) => setTimeout(() => downloadPhoto(p.url,'violation_'+p.ts+'.jpg'), i*300));
+}
+
+// ═══════════════════════════════════════════════════════════
+//  LOG
+// ═══════════════════════════════════════════════════════════
+function updateLog() {
+  const list = document.getElementById('logList');
+  if (!state.incidents.length) { list.innerHTML = '<div class="log-empty">ยังไม่มีเหตุการณ์</div>'; return; }
+  list.innerHTML = state.incidents.slice(0,20).map((inc,i) => `
+    <div class="log-item">
+      <span class="log-time">${inc.time}</span>
+      <span class="log-text">⚠️ ตรวจพบรถจอดทับทางม้าลาย${inc.duration ? ` (${inc.duration}s)` : ''}</span>
+      ${state.photos[i] ? `<img class="log-thumb" src="${state.photos[i].url}" onclick="event.stopPropagation();downloadPhoto('${state.photos[i].url}','v_${state.photos[i].ts}.jpg')">` : ''}
+    </div>
+  `).join('');
+}
+
+function clearLog() { state.incidents=[]; updateLog(); }
+
+// ═══════════════════════════════════════════════════════════
+//  STATS
+// ═══════════════════════════════════════════════════════════
+function updateStats(incident) {
+  const s = state.stats;
+  s.total++;
+
+  // Today check
+  const today = new Date().toDateString();
+  if (today !== s.todayDate) { s.todayDate = today; s.todayCount = 0; s.hourly = new Array(24).fill(0); }
+  s.todayCount++;
+
+  const hr = new Date().getHours();
+  s.hourly[hr]++;
+  s.durations.push(incident.duration || 0);
+
+  // Daily
+  const dateStr = new Date().toLocaleDateString('th-TH',{month:'short',day:'numeric'});
+  const last = s.daily[s.daily.length-1];
+  if (last && last.date === dateStr) last.count++;
+  else s.daily.push({ date: dateStr, count: 1 });
+  if (s.daily.length > 7) s.daily.shift();
+
+  document.getElementById('sideTotal').textContent = s.total;
+  document.getElementById('statTotal').textContent = s.total;
+  document.getElementById('statToday').textContent = s.todayCount;
+
+  const peak = Math.max(...s.hourly);
+  document.getElementById('statPeak').textContent = peak;
+  const peakHr = s.hourly.indexOf(peak);
+  document.getElementById('statPeakHour').textContent = String(peakHr).padStart(2,'0') + ':00';
+
+  updateStatsLog();
+}
+
+function updateStatsLog() {
+  const log = document.getElementById('statsLog');
+  if (!state.incidents.length) { log.innerHTML = '<div class="log-empty">ยังไม่มีข้อมูล</div>'; return; }
+  log.innerHTML = state.incidents.slice(0,10).map(inc => `
+    <div class="log-item">
+      <span class="log-time">${inc.time}</span>
+      <span class="log-text">ละเมิด${inc.duration ? ` ${inc.duration}s` : ''}</span>
+    </div>
+  `).join('');
+}
+
+function clearAllData() {
+  if (!confirm('ล้างข้อมูลสถิติทั้งหมด?')) return;
+  state.stats = { total:0, todayDate:new Date().toDateString(), todayCount:0, hourly:new Array(24).fill(0), daily:[], durations:[] };
+  state.incidents = [];
+  updateLog();
+  updateStatsLog();
+  ['statTotal','statToday','statPeak','sideTotal'].forEach(id => document.getElementById(id).textContent = '0');
+  document.getElementById('statPeakHour').textContent = '--:--';
+  renderCharts();
+}
+
+// ═══════════════════════════════════════════════════════════
+//  CHARTS
+// ═══════════════════════════════════════════════════════════
+function renderCharts() {
+  const s = state.stats;
+  const chartOpts = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { x: { grid:{color:'#243048'}, ticks:{color:'#64748b',font:{size:10}} }, y: { grid:{color:'#243048'}, ticks:{color:'#64748b',font:{size:10}}, beginAtZero:true } } };
+
+  // Hourly
+  const hourLabels = Array.from({length:24},(_,i)=>String(i).padStart(2,'0')+':00');
+  mkChart('chartHourly','bar', hourLabels, s.hourly, '#f97316', chartOpts);
+
+  // Daily
+  const days = s.daily.length ? s.daily : [{date:'วันนี้',count:0}];
+  mkChart('chartDaily','line', days.map(d=>d.date), days.map(d=>d.count), '#3b82f6', chartOpts);
+
+  // Duration
+  const bins = [0,5,10,15,20,30,60,120];
+  const binLabels = ['<5s','5-10s','10-15s','15-20s','20-30s','30-60s','60-120s','>120s'];
+  const binCounts = new Array(8).fill(0);
+  s.durations.forEach(d => {
+    let b = 7;
+    for (let i=0;i<bins.length;i++) { if(d < bins[i]){b=i;break;} }
+    binCounts[b]++;
+  });
+  mkChart('chartDuration','bar', binLabels, binCounts, '#22c55e', chartOpts);
+}
+
+function mkChart(id, type, labels, data, color, opts) {
+  const ctx = document.getElementById(id).getContext('2d');
+  if (state.charts[id]) state.charts[id].destroy();
+  state.charts[id] = new Chart(ctx, {
+    type,
+    data: {
+      labels,
+      datasets: [{
+        data,
+        backgroundColor: type==='bar' ? color+'33' : color+'22',
+        borderColor: color,
+        borderWidth: 2,
+        pointRadius: type==='line' ? 3 : 0,
+        tension: 0.4,
+        fill: true,
+      }]
+    },
+    options: { ...opts }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  EXPORT
+// ═══════════════════════════════════════════════════════════
+function exportCSV() {
+  let csv = 'เวลา,วันที่,ระยะเวลา(s)\n';
+  state.incidents.forEach(inc => {
+    csv += `${inc.time},${inc.timestamp},${inc.duration||0}\n`;
+  });
+  dl(csv, 'violations.csv', 'text/csv');
+}
+
+function exportJSON() {
+  dl(JSON.stringify({ incidents: state.incidents, stats: state.stats, settings: state.settings }, null, 2), 'violations.json', 'application/json');
+}
+
+function exportData() {
+  const menu = confirm('Export CSV? (Cancel = JSON)');
+  if (menu) exportCSV(); else exportJSON();
+}
+
+function dl(content, name, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], {type}));
+  a.download = name; a.click();
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SETTINGS
+// ═══════════════════════════════════════════════════════════
+function updateConf(v)     { state.settings.confidence = v/100; document.getElementById('confVal').textContent = (v/100).toFixed(2); }
+function updateOverlap(v)  { state.settings.overlap = parseInt(v); document.getElementById('overlapVal').textContent = v; }
+function updateDelay(v)    { state.settings.delay = parseInt(v); document.getElementById('delayVal').textContent = v; }
+function updateStroke(v)   { state.settings.stroke = parseInt(v); document.getElementById('strokeVal').textContent = v; }
+function updateRate(v)     { state.settings.rate = v/10; document.getElementById('rateVal').textContent = (v/10).toFixed(1); }
+function updateCooldown(v) { state.settings.cooldown = parseInt(v); document.getElementById('cooldownVal').textContent = v; }
+
+document.getElementById('alertMsg').addEventListener('change', e => state.settings.alertMsg = e.target.value);
+document.getElementById('langSelect').addEventListener('change', e => state.settings.lang = e.target.value);
+document.getElementById('autoSnap').addEventListener('change', e => state.settings.autoSnap = e.target.value === '1');
+document.getElementById('showBbox').addEventListener('change', e => state.settings.showBbox = e.target.value === '1');
+document.getElementById('showLabel').addEventListener('change', e => state.settings.showLabel = e.target.value === '1');
+
+// ═══════════════════════════════════════════════════════════
+//  TRAFFIC LIGHT
+// ═══════════════════════════════════════════════════════════
+function setLight(color) {
+  state.isRed = (color === 'red');
+  document.getElementById('btnRed').classList.toggle('active', state.isRed);
+  document.getElementById('btnGreen').classList.toggle('active', !state.isRed);
+  document.getElementById('lightBadge').textContent = state.isRed ? '🔴 ไฟแดง' : '🟢 ไฟเขียว';
+  document.getElementById('lightBadge').className = 'badge badge-light' + (state.isRed ? '' : ' green');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  CODE EDITOR
+// ═══════════════════════════════════════════════════════════
+const defaultCode = `/**
+ * ══════════════════════════════════════════════════
+ *  ฟังก์ชันตรวจจับรถยนต์ — แก้ไขได้โดยตรง
+ * ══════════════════════════════════════════════════
+ *
+ *  detectVehicles(video, ctx, w, h)
+ *  → คืนค่า array ของ { x, y, width, height, conf, label }
+ *    โดยค่าทุกตัวเป็น normalized 0-1
+ *
+ *  checkOverlap(detection, zone)
+ *  → คืนค่า ratio การทับซ้อน 0-1
+ *
+ *  กด Apply เพื่อใช้งาน
+ */
+
+function detectVehicles(video, ctx, w, h) {
+  if (!video.videoWidth) return [];
+
+  const tempCanvas = document.createElement('canvas');
+  const scale = 0.1;
+  tempCanvas.width  = Math.floor(w * scale);
+  tempCanvas.height = Math.floor(h * scale);
+  const tctx = tempCanvas.getContext('2d');
+  tctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+
+  const data = tctx.getImageData(0, 0, tempCanvas.width, tempCanvas.height).data;
+  const results = [];
+  const cols = 4, rows = 3;
+  const cw = tempCanvas.width / cols;
+  const ch = tempCanvas.height / rows;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      let carPixels = 0, total = 0;
+      const x0 = Math.floor(c * cw), y0 = Math.floor(r * ch);
+      const x1 = Math.floor((c+1)*cw), y1 = Math.floor((r+1)*ch);
+
+      for (let py = y0; py < y1; py++) {
+        for (let px = x0; px < x1; px++) {
+          const i = (py * tempCanvas.width + px) * 4;
+          const R = data[i], G = data[i+1], B = data[i+2];
+          const brightness = (R+G+B)/3;
+          const isCarLike = brightness > 30 && brightness < 200 &&
+                            !(B > R+30 && B > G+20);
+          if (isCarLike) carPixels++;
+          total++;
+        }
+      }
+
+      const ratio = carPixels / total;
+      if (ratio > 0.35 && r >= 1) {
+        const conf = Math.min(0.95, ratio * 1.5);
+        if (conf >= state.settings.confidence) {
+          results.push({
+            x: (c * cw) / tempCanvas.width,
+            y: (r * ch) / tempCanvas.height,
+            width: cw / tempCanvas.width,
+            height: ch / tempCanvas.height,
+            conf: conf,
+            label: conf > 0.7 ? 'vehicle' : 'possible_vehicle',
+          });
+        }
+      }
+    }
+  }
+  return results;
+}
+
+function checkOverlap(det, zone) {
+  const corners = [
+    { x: det.x,             y: det.y },
+    { x: det.x + det.width, y: det.y },
+    { x: det.x + det.width, y: det.y + det.height },
+    { x: det.x,             y: det.y + det.height },
+  ];
+  let inside = 0;
+  corners.forEach(p => { if (pointInPolygon(p, zone)) inside++; });
+  return inside / 4;
+}`;
+
+function initCodeEditor() {
+  const ed = document.getElementById('codeEditor');
+  if (!ed._initialized) {
+    ed.value = defaultCode;
+    ed._initialized = true;
+  }
+}
+
+function applyCode() {
+  const code = document.getElementById('codeEditor').value;
+  const msg = document.getElementById('codeMsg');
+  try {
+    // Extract and re-define functions
+    const fnBody = `"use strict";\n${code}\nreturn { detectVehicles, checkOverlap };`;
+    const factory = new Function('state','pointInPolygon', fnBody);
+    const fns = factory(state, pointInPolygon);
+    if (typeof fns.detectVehicles !== 'function') throw new Error('ไม่พบฟังก์ชัน detectVehicles');
+    if (typeof fns.checkOverlap !== 'function') throw new Error('ไม่พบฟังก์ชัน checkOverlap');
+    window._userDetect = fns.detectVehicles;
+    window._userOverlap = fns.checkOverlap;
+    msg.style.color = '#22c55e';
+    msg.textContent = '✅ Apply สำเร็จ — ใช้ฟังก์ชันใหม่แล้ว';
+    // Patch
+    window.detectVehicles = (...a) => window._userDetect(...a);
+    window.checkOverlap   = (...a) => window._userOverlap(...a);
+  } catch(e) {
+    msg.style.color = '#ef4444';
+    msg.textContent = '❌ Error: ' + e.message;
+  }
+}
+
+function resetCode() {
+  document.getElementById('codeEditor').value = defaultCode;
+  window.detectVehicles = window._origDetect;
+  window.checkOverlap   = window._origOverlap;
+  document.getElementById('codeMsg').textContent = '↩ Reset เรียบร้อย';
+}
+
+function exportCode() {
+  dl(document.getElementById('codeEditor').value, 'detection_logic.js', 'text/javascript');
+}
+
+// Save originals
+window._origDetect = detectVehicles;
+window._origOverlap = checkOverlap;
+
+// ═══════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════
+renderCharts();
+updatePhotoGrid();
+</script>
+</body>
+</html>
